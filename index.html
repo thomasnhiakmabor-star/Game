@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Pong — Sounds, Difficulty, 2-Player</title>
+  <style>
+    :root{
+      --bg:#0b1220;
+      --panel:#0f1724;
+      --accent:#12c2e9;
+      --text:#e6eef6;
+      --muted: rgba(230,238,246,0.6);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;
+      background: linear-gradient(180deg,#071022 0%, #0b1220 100%);
+      color:var(--text);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height:100vh;
+      padding:18px;
+    }
+
+    .game-wrapper{
+      width:920px;
+      text-align:center;
+    }
+
+    h1{margin:6px 0 10px;font-weight:600}
+
+    canvas{
+      display:block;
+      margin:0 auto;
+      background:linear-gradient(180deg,#05101a,#0b1b28);
+      border:2px solid rgba(255,255,255,0.06);
+      box-shadow:0 8px 24px rgba(2,6,23,0.6);
+      touch-action:none;
+    }
+
+    .ui{
+      margin-top:12px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      flex-wrap:wrap;
+    }
+
+    .scoreboard{
+      display:flex;
+      gap:18px;
+      align-items:center;
+    }
+
+    .score{
+      background:var(--panel);
+      padding:8px 12px;
+      border-radius:8px;
+      color:var(--text);
+      font-weight:700;
+      box-shadow: inset 0 -2px 0 rgba(0,0,0,0.2);
+      min-width:120px;
+      text-align:center;
+    }
+
+    .controls{
+      display:flex;
+      gap:8px;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+
+    .controls > *{background:var(--panel); padding:6px 8px; border-radius:8px; color:var(--text);}
+
+    select, button, input[type=range], label{
+      background:var(--accent);
+      color:#04202a;
+      border:none;
+      padding:8px 10px;
+      border-radius:8px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    select[disabled], button[disabled]{opacity:0.6; cursor:default}
+    .small{padding:6px 8px; font-weight:600}
+
+    .settings{display:flex; gap:8px; align-items:center; color:var(--muted)}
+    .hint{color:var(--muted);font-size:13px;margin-left:6px}
+
+    .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    .controls-block{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    @media (max-width:960px){ .game-wrapper{width:95%} }
+  </style>
+</head>
+<body>
+  <div class="game-wrapper">
+    <div class="top-row">
+      <h1>Simple Pong</h1>
+      <div class="settings">
+        <div style="display:flex;gap:8px;align-items:center">
+          Mode:
+          <select id="modeSelect" class="small">
+            <option value="single">Single Player</option>
+            <option value="two">Two Players (local)</option>
+          </select>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center">
+          Difficulty:
+          <select id="difficultySelect" class="small">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center">
+          Sound:
+          <button id="soundToggle" class="small">On</button>
+        </div>
+
+        <div style="display:flex;gap:6px;align-items:center">
+          Vol:
+          <input id="volumeRange" type="range" min="0" max="1" step="0.01" value="0.6" style="width:100px" />
+        </div>
+      </div>
+    </div>
+
+    <canvas id="game" width="840" height="480"></canvas>
+
+    <div class="ui">
+      <div class="scoreboard">
+        <div class="score">Player (Left): <span id="playerScore">0</span></div>
+        <div class="score">Computer / Right: <span id="computerScore">0</span></div>
+      </div>
+
+      <div class="controls-block controls">
+        <button id="startBtn">Start</button>
+        <button id="resetBtn">Reset</button>
+        <div class="hint">Controls — Single: mouse or ↑/↓ (left). Two-player: W/S (left), ↑/↓ (right). Touch: drag on canvas halves.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Simple Pong with sounds, difficulty, and two-player local mode
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    let W = canvas.width;
+    let H = canvas.height;
+
+    // Paddles
+    const paddleWidth = 10;
+    const paddleHeight = 100;
+    const paddleMargin = 12;
+
+    const player = { x: paddleMargin, y: H/2 - paddleHeight/2, w: paddleWidth, h: paddleHeight, speed: 6 };
+    const computer = { x: W - paddleMargin - paddleWidth, y: H/2 - paddleHeight/2, w: paddleWidth, h: paddleHeight, speed: 4.2 };
+
+    // Ball
+    let ball = { x: W/2, y: H/2, r: 8, speed: 5, dx: 5, dy: 2 };
+
+    // Scores
+    let playerScore = 0;
+    let computerScore = 0;
+    const playerScoreEl = document.getElementById('playerScore');
+    const computerScoreEl = document.getElementById('computerScore');
+
+    // UI Elements
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const modeSelect = document.getElementById('modeSelect');
+    const difficultySelect = document.getElementById('difficultySelect');
+    const soundToggle = document.getElementById('soundToggle');
+    const volumeRange = document.getElementById('volumeRange');
+
+    // Game state
+    let running = false;
+    let upPressed = false;
+    let downPressed = false;
+    let wPressed = false;
+    let sPressed = false;
+
+    // Sound (WebAudio)
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let masterGain = null;
+    let soundOn = true;
+
+    function initAudio(){
+      if (!audioCtx) {
+        audioCtx = new AudioCtx();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = parseFloat(volumeRange.value);
+        masterGain.connect(audioCtx.destination);
+      }
+    }
+
+    function setVolume(v){
+      if (masterGain) masterGain.gain.value = v;
+    }
+
+    function playBeep(freq = 440, type='sine', duration=0.08, gain=0.15){
+      if (!soundOn) return;
+      try {
+        initAudio();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type;
+        o.frequency.value = freq;
+        g.gain.value = gain;
+        o.connect(g);
+        g.connect(masterGain);
+        o.start();
+        g.gain.setValueAtTime(gain, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        o.stop(audioCtx.currentTime + duration + 0.02);
+      } catch (e) {
+        // ignore audio errors
+        // console.warn('Audio error', e);
+      }
+    }
+
+    function playSound(type){
+      if (!soundOn) return;
+      if (!audioCtx) initAudio();
+      switch(type){
+        case 'paddle': playBeep(800, 'sine', 0.06, 0.14); break;
+        case 'wall': playBeep(220, 'square', 0.08, 0.12); break;
+        case 'score': playBeep(140, 'sawtooth', 0.18, 0.2); playBeep(240, 'sine', 0.12, 0.18); break;
+      }
+    }
+
+    volumeRange.addEventListener('input', (e) => {
+      setVolume(parseFloat(e.target.value));
+    });
+
+    soundToggle.addEventListener('click', () => {
+      soundOn = !soundOn;
+      soundToggle.textContent = soundOn ? 'On' : 'Off';
+      if (soundOn) initAudio();
+    });
+
+    // Difficulty settings
+    const difficulties = {
+      easy:  { speed: 3.2, reaction: 0.12, error: 40 },
+      medium:{ speed: 4.2, reaction: 0.18, error: 20 },
+      hard:  { speed: 5.4, reaction: 0.26, error: 6 }
+    };
+
+    function applyDifficulty(){
+      const d = difficultySelect.value;
+      const conf = difficulties[d] || difficulties.medium;
+      computer.baseSpeed = conf.speed;
+      computer.reaction = conf.reaction;
+      computer.error = conf.error; // how much random offset (pixels)
+    }
+    applyDifficulty();
+    difficultySelect.addEventListener('change', applyDifficulty);
+
+    // Resize handling (keep canvas size fixed but responsive display)
+    function handleResize(){
+      // keep logical size same; only CSS scaling changes
+      const rect = canvas.getBoundingClientRect();
+      W = canvas.width;
+      H = canvas.height;
+      player.y = Math.min(player.y, H - player.h);
+      computer.y = Math.min(computer.y, H - computer.h);
+    }
+    window.addEventListener('resize', handleResize);
+
+    function resetBall(direction = 1){
+      ball.x = W/2;
+      ball.y = H/2;
+      ball.speed = 5;
+      const angle = (Math.random() * Math.PI / 4) - (Math.PI/8);
+      ball.dx = direction * ball.speed * Math.cos(angle);
+      ball.dy = ball.speed * Math.sin(angle);
+    }
+
+    function drawRect(x,y,w,h,color='#fff'){
+      ctx.fillStyle = color;
+      ctx.fillRect(x,y,w,h);
+    }
+
+    function drawBall(){
+      ctx.beginPath();
+      ctx.fillStyle = '#fff';
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    function drawNet(){
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8,10]);
+      ctx.beginPath();
+      ctx.moveTo(W/2, 0);
+      ctx.lineTo(W/2, H);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+    // For hit flash
+    let lastHit = null; // {time, paddle:'left'|'right'|'wall'}
+
+    function update(){
+      if (!running) return;
+
+      // Player keyboard movement (depends on mode)
+      const mode = modeSelect.value;
+
+      if (mode === 'single') {
+        // left player uses arrow keys OR mouse; keep arrows controlling left
+        if (upPressed) player.y -= player.speed;
+        if (downPressed) player.y += player.speed;
+      } else {
+        // two-player: W/S control left, arrows control right
+        if (wPressed) player.y -= player.speed;
+        if (sPressed) player.y += player.speed;
+
+        if (upPressed) computer.y -= computer.speed;
+        if (downPressed) computer.y += computer.speed;
+      }
+      player.y = clamp(player.y, 0, H - player.h);
+      computer.y = clamp(computer.y, 0, H - computer.h);
+
+      // Ball movement
+      ball.x += ball.dx;
+      ball.y += ball.dy;
+
+      // Wall collision (top/bottom)
+      if (ball.y - ball.r <= 0){
+        ball.y = ball.r;
+        ball.dy = -ball.dy;
+        lastHit = {time: performance.now(), paddle:'wall'};
+        playSound('wall');
+      } else if (ball.y + ball.r >= H){
+        ball.y = H - ball.r;
+        ball.dy = -ball.dy;
+        lastHit = {time: performance.now(), paddle:'wall'};
+        playSound('wall');
+      }
+
+      // Paddle collisions
+      // Player paddle (left)
+      if (ball.x - ball.r <= player.x + player.w && ball.x - ball.r > player.x) {
+        if (ball.y >= player.y && ball.y <= player.y + player.h) {
+          ball.x = player.x + player.w + ball.r;
+          reflectFromPaddle(player);
+          lastHit = {time: performance.now(), paddle:'left'};
+          playSound('paddle');
+        }
+      }
+
+      // Computer / second player paddle (right)
+      if (ball.x + ball.r >= computer.x && ball.x + ball.r < computer.x + computer.w) {
+        if (ball.y >= computer.y && ball.y <= computer.y + computer.h) {
+          ball.x = computer.x - ball.r;
+          reflectFromPaddle(computer);
+          lastHit = {time: performance.now(), paddle:'right'};
+          playSound('paddle');
+        }
+      }
+
+      // Score (left or right)
+      if (ball.x + ball.r < 0) {
+        // computer scores (right side wins)
+        computerScore++;
+        computerScoreEl.textContent = computerScore;
+        playSound('score');
+        running = false;
+        resetBall(-1);
+        setTimeout(()=> running = true, 700);
+      } else if (ball.x - ball.r > W) {
+        // player scores (left side wins)
+        playerScore++;
+        playerScoreEl.textContent = playerScore;
+        playSound('score');
+        running = false;
+        resetBall(1);
+        setTimeout(()=> running = true, 700);
+      }
+
+      // Computer AI when single-player
+      if (mode === 'single') {
+        // simple predictive AI with difficulty adjustments
+        const conf = difficulties[difficultySelect.value] || difficulties.medium;
+        computer.speed = conf.speed;
+        // prediction: target center aligned to ball with some random error
+        let targetY = ball.y - computer.h/2;
+        // introduce an error offset to make it beatable
+        const error = conf.error;
+        // only adjust predicted offset occasionally to avoid jitter
+        if (!computer._err || performance.now() - (computer._errTime || 0) > 600) {
+          computer._err = (Math.random() * 2 - 1) * error;
+          computer._errTime = performance.now();
+        }
+        targetY += computer._err;
+
+        // reaction smoothing
+        const delta = targetY - computer.y;
+        const maxMove = computer.speed * (1 + conf.reaction); // slight smoothing factor
+        if (Math.abs(delta) > 3) {
+          computer.y += clamp(delta, -maxMove, maxMove);
+          computer.y = clamp(computer.y, 0, H - computer.h);
+        }
+      }
+    }
+
+    function reflectFromPaddle(paddle){
+      // reflect ball horizontally and tweak vertical speed by where it hit the paddle
+      const relativeIntersectY = (paddle.y + paddle.h/2) - ball.y;
+      const normalized = relativeIntersectY / (paddle.h/2); // -1..1
+      const bounceAngle = normalized * (Math.PI/4); // max 45deg
+
+      const speed = Math.min(ball.speed + 0.4, 14);
+      const dir = (paddle === player) ? 1 : -1;
+      ball.speed = speed;
+      ball.dx = dir * Math.cos(bounceAngle) * ball.speed;
+      ball.dy = -Math.sin(bounceAngle) * ball.speed;
+
+      // nudge to avoid repeated collisions
+      ball.x += dir * 2;
+    }
+
+    function draw(){
+      // clear
+      ctx.clearRect(0,0,W,H);
+
+      // subtle background overlay
+      ctx.fillStyle = 'rgba(0,0,0,0)';
+      ctx.fillRect(0,0,W,H);
+
+      // net
+      drawNet();
+
+      // paddles (with hit flash)
+      if (lastHit && performance.now() - lastHit.time < 110) {
+        if (lastHit.paddle === 'left') {
+          drawRect(player.x, player.y, player.w, player.h, '#fff6a8');
+        } else if (lastHit.paddle === 'right') {
+          drawRect(computer.x, computer.y, computer.w, computer.h, '#fff6a8');
+        } else {
+          drawRect(player.x, player.y, player.w, player.h, '#fff');
+          drawRect(computer.x, computer.y, computer.w, computer.h, '#fff');
+        }
+      } else {
+        drawRect(player.x, player.y, player.w, player.h, '#fff');
+        drawRect(computer.x, computer.y, computer.w, computer.h, '#fff');
+      }
+
+      // ball
+      drawBall();
+    }
+
+    function loop(){
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // Input handling
+    // Mouse controls left paddle (single-player primarily)
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleY = canvas.height / rect.height;
+      const y = (e.clientY - rect.top) * scaleY;
+      // center paddle on cursor
+      player.y = clamp(y - player.h/2, 0, H - player.h);
+    });
+
+    // Touch support for halves (works in both modes)
+    canvas.addEventListener('touchmove', (e) => {
+      if (!e.touches || e.touches.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      for (let i=0;i<e.touches.length;i++){
+        const t = e.touches[i];
+        const x = (t.clientX - rect.left) * scaleX;
+        const y = (t.clientY - rect.top) * scaleY;
+        if (modeSelect.value === 'two') {
+          // if touch in left half -> left paddle; right half -> right paddle
+          if (x < W/2) player.y = clamp(y - player.h/2, 0, H - player.h);
+          else computer.y = clamp(y - computer.h/2, 0, H - computer.h);
+        } else {
+          // single -> left paddle
+          player.y = clamp(y - player.h/2, 0, H - player.h);
+        }
+      }
+      e.preventDefault();
+    }, {passive:false});
+
+    // Keyboard
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowUp') upPressed = true;
+      if (e.code === 'ArrowDown') downPressed = true;
+      if (e.key === 'w' || e.key === 'W') wPressed = true;
+      if (e.key === 's' || e.key === 'S') sPressed = true;
+
+      // Quick start/pause via Space
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleRunning();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowUp') upPressed = false;
+      if (e.code === 'ArrowDown') downPressed = false;
+      if (e.key === 'w' || e.key === 'W') wPressed = false;
+      if (e.key === 's' || e.key === 'S') sPressed = false;
+    });
+
+    // UI buttons
+    function toggleRunning(){
+      running = !running;
+      startBtn.textContent = running ? 'Pause' : 'Start';
+      if (running && (playerScore === 0 && computerScore === 0 && (ball.x === W/2 && ball.y === H/2))) {
+        resetBall(Math.random() < 0.5 ? 1 : -1);
+      }
+    }
+
+    startBtn.addEventListener('click', toggleRunning);
+
+    resetBtn.addEventListener('click', () => {
+      playerScore = 0;
+      computerScore = 0;
+      playerScoreEl.textContent = playerScore;
+      computerScoreEl.textContent = computerScore;
+      player.y = H/2 - player.h/2;
+      computer.y = H/2 - computer.h/2;
+      resetBall(Math.random() < 0.5 ? 1 : -1);
+      running = false;
+      startBtn.textContent = 'Start';
+    });
+
+    // Update labels for right-side scoreboard depending on mode
+    modeSelect.addEventListener('change', () => {
+      const isTwo = modeSelect.value === 'two';
+      const label = document.querySelectorAll('.score')[1];
+      label.innerHTML = isTwo ? 'Player (Right): <span id="computerScore">'+computerScore+'</span>' : 'Computer / Right: <span id="computerScore">'+computerScore+'</span>';
+      // Re-bind computerScoreEl to possibly new element
+      const newEl = document.getElementById('computerScore');
+      if (newEl) computerScoreEl = newEl;
+    });
+
+    // Init
+    applyDifficulty();
+    resetBall(Math.random() < 0.5 ? 1 : -1);
+    requestAnimationFrame(loop);
+
+    // Ensure audio context resumes on user interaction for autoplay policies
+    ['click','keydown','touchstart'].forEach(evt=>{
+      window.addEventListener(evt, () => {
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+      }, {once:true});
+    });
+
+    // expose for debugging (optional)
+    window.__pong = { player, computer, ball, resetBall };
+  </script>
+</body>
+</html>
